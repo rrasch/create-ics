@@ -11,7 +11,6 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 from webdriver_manager.chrome import ChromeDriverManager
 import argparse
-import chromedriver_autoinstaller_fix
 import logging
 import os
 import time
@@ -43,10 +42,6 @@ def save_source(driver, filepath):
 
 
 def main():
-    # chromedriver_autoinstaller_fix.install(
-    #     path=os.path.join(os.path.expanduser("~"), "chromedriver")
-    # )
-
     script_dir = os.path.dirname(os.path.realpath(__file__))
 
     logdir = os.path.join(os.path.expanduser("~"), "logs")
