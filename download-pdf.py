@@ -5,6 +5,7 @@ from dateparser import parse
 from datetime import date, timedelta
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service as ChromeService
+from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
@@ -97,11 +98,9 @@ def main():
     options = webdriver.ChromeOptions()
     prefs = {"download.default_directory": os.getcwd()}
     options.add_experimental_option("prefs", prefs)
+    options.add_argument("--window-size=1920,1080")
 
     if args.headless:
-        # options.headless = True
-        options.add_argument("--window-size=1920,1080")
-        options.add_argument("--start-maximized")
         options.add_argument("--headless")
 
     service = ChromeService(ChromeDriverManager().install())
@@ -172,9 +171,11 @@ def main():
         if time_counter > time_to_wait:
             break
 
-    driver.find_element(By.ID, "my-account-nav-section").click()
-
-    # time.sleep(2)
+    acct_nav_button = WebDriverWait(driver, 30).until(
+        EC.presence_of_element_located((By.ID, "my-account-nav-section"))
+    )
+    actions = ActionChains(driver)
+    actions.move_to_element(acct_nav_button).perform()
 
     # driver.find_element(By.XPATH, "//button[@data-itemid='logout-btn']").click()
     # driver.find_element(By.XPATH, "//button[@class='logout-link']").click()
