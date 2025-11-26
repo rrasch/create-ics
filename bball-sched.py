@@ -17,9 +17,12 @@ import re
 import tzlocal
 
 
+HOME_GYMS = ("Zambetti", "Montag")
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Download club visits pdf report.",
+        description="Generate calendar file for Riverdale Basketball schelue.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("html_file", help="Input schedule html file")
@@ -100,7 +103,7 @@ def main():
         ):
             continue
 
-        if "Zambetti" in location:
+        if any(gym in location for gym in HOME_GYMS):
             title = f"{opponent} vs. {team_name}"
             ev_location = team_address
         else:
@@ -115,7 +118,12 @@ def main():
         logging.debug(f"{title=}")
         logging.debug(f"{ev_location=}")
 
-        start_time = parse(f"{date}, {this_year} {time}")
+        if match := re.search(r"^([a-z]+) (\d{2}),? (\d{4})$", date.lower()):
+            logging.debug("date: %s", match.groups())
+            start_time = parse(f"{date}, {this_year}")
+        else:
+            start_time = parse(f"{date}, {this_year} {time}")
+
         if start_time < today:
             start_time = parse(f"{date}, {next_year} {time}")
         start_time = local_timezone.localize(start_time)
