@@ -1,28 +1,36 @@
 #!/usr/bin/python3
 
-from bs4 import BeautifulSoup
-from datetime import datetime, timedelta
-from dateutil import tz
-from dateutil.parser import parse
-from geopy.geocoders import GoogleV3
-from icalendar import Calendar, Event, vCalAddress, vText
-from pathlib import Path
-from pprint import pprint
-from urllib.parse import urlparse, parse_qs
 import argparse
 import logging
 import os
-import pytz
 import re
+import unicodedata
+from datetime import datetime, timedelta
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pytz
 import tzlocal
+from bs4 import BeautifulSoup
+from dateutil.parser import parse
+from geopy.geocoders import GoogleV3
+from icalendar import Calendar, Event
+
+HOME_GYMS = ("Zambetti", "Montag", "Tisch")
+
+logger = logging.getLogger(__name__)
 
 
-HOME_GYMS = ("Zambetti", "Montag")
+def clean_text(text: str) -> str:
+    # Converts \xa0 (and other special Unicode spaces) to standard spaces
+    normalized = unicodedata.normalize("NFKC", text)
+    # Collapses multiple spaces, tabs, and newlines into a single space
+    return " ".join(normalized.split())
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Generate calendar file for Riverdale Basketball schelue.",
+        description="Generate calendar file for Riverdale Basketball schedule.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("html_file", help="Input schedule html file")
@@ -32,8 +40,9 @@ def main():
     )
     args = parser.parse_args()
 
-    level = logging.DEBUG if args.debug else logging.INFO
-    logging.basicConfig(format="%(levelname)s: %(message)s", level=level)
+    logging.basicConfig(format="%(levelname)s: %(message)s")
+    if args.debug:
+        logger.setLevel(logging.DEBUG)
 
     api_key = os.environ["MAPS_API_KEY"]
 
@@ -41,10 +50,11 @@ def main():
 
     script_name = Path(__file__).stem
 
-    soup = BeautifulSoup(open(args.html_file), "html.parser")
+    with open(args.html_file) as f:
+        soup = BeautifulSoup(f, "html.parser")
 
     team_name = soup.find("meta", {"property": "og:site_name"})["content"]
-    logging.debug(f"{team_name=}")
+    logger.debug(f"{team_name=}")
 
     address_lines = (
         soup.find(
@@ -58,10 +68,10 @@ def main():
     )
     address = ", ".join([line.strip() for line in address_lines])
 
-    logging.debug(f"{address=}")
+    logger.debug(f"{address=}")
 
     team_address = geolocator.geocode(address).address
-    logging.debug(f"{team_address=}")
+    logger.debug(f"{team_address=}")
 
     schedule_table = soup.find(
         "table", class_=re.compile("athletics-event-table")
@@ -76,12 +86,12 @@ def main():
     local_timezone = pytz.timezone(tzlocal.get_localzone_name())
     today = datetime.now()
     this_year = today.year
-    next_year = this_year + 1
+    _next_year = this_year + 1
 
     for tr in schedule_table.find_all("tr"):
         tds = tr.find_all("td")
         day, date, time, location, game_type, opponent = [
-            td.get_text().strip() for td in tds
+            clean_text(td.get_text().strip()) for td in tds
         ]
 
         address = None
@@ -89,14 +99,14 @@ def main():
         if map_link:
             address = parse_qs(urlparse(map_link["href"]).query)["q"][0]
 
-        logging.debug(f"----------")
-        logging.debug(f"{day=}")
-        logging.debug(f"{date=}")
-        logging.debug(f"{time=}")
-        logging.debug(f"{location=}")
-        logging.debug(f"{game_type=}")
-        logging.debug(f"{opponent=}")
-        logging.debug(f"{address=}")
+        logger.debug("----------")
+        logger.debug(f"{day=}")
+        logger.debug(f"{date=}")
+        logger.debug(f"{time=}")
+        logger.debug(f"{location=}")
+        logger.debug(f"{game_type=}")
+        logger.debug(f"{opponent=}")
+        logger.debug(f"{address=}")
 
         if not (
             game_type in ["Game", "Scrimmage"] or "game day" in day.lower()
@@ -113,25 +123,36 @@ def main():
             else:
                 ev_location = location
 
-        title += f" High School Basketball {game_type.title()}"
+        title += f" Junior Varsity Basketball {game_type.title()}"
 
-        logging.debug(f"{title=}")
-        logging.debug(f"{ev_location=}")
+        logger.debug(f"{title=}")
+        logger.debug(f"{ev_location=}")
 
-        if match := re.search(r"^([a-z]+) (\d{2}),? (\d{4})$", date.lower()):
-            logging.debug("date: %s", match.groups())
-            start_time = parse(f"{date}, {this_year}")
+        if match := re.search(
+            r"^([a-z]+) (\d{1,2})(?:,? (\d{4}))?$", date.lower()
+        ):
+            logger.debug("matching date: %s", match.groups())
+            month = match.group(1).title()
+            day = match.group(2).zfill(2)
+            year = match.group(3) or this_year
+            date_cleaned = f"{month} {day}, {year} {time}"
+            logger.debug(f"{date_cleaned=}")
+            start_time = parse(date_cleaned)
         else:
-            start_time = parse(f"{date}, {this_year} {time}")
+            raise ValueError(f"Invalid date: {date}")
 
-        if start_time < today:
-            start_time = parse(f"{date}, {next_year} {time}")
         start_time = local_timezone.localize(start_time)
         end_time = start_time + timedelta(hours=1, minutes=30)
 
-        logging.debug(start_time.strftime("%Y-%m-%d %I:%M %p"))
-        logging.debug(start_time.astimezone().strftime("%Y-%m-%d %I:%M %p"))
-        logging.debug(end_time.astimezone().strftime("%Y-%m-%d %I:%M %p"))
+        logger.debug("start time: %s", start_time.strftime("%Y-%m-%d %I:%M %p"))
+        logger.debug(
+            "local start time: %s",
+            start_time.astimezone().strftime("%Y-%m-%d %I:%M %p"),
+        )
+        logger.debug(
+            "local end time: %s",
+            end_time.astimezone().strftime("%Y-%m-%d %I:%M %p"),
+        )
 
         uid = (
             start_time.strftime("%Y%m%d%I%M%p%Z")
@@ -148,7 +169,7 @@ def main():
         event["uid"] = uid
         cal.add_component(event)
 
-    logging.info(f"Calendar has {len(cal.subcomponents)} events.")
+    logger.info(f"Calendar has {len(cal.subcomponents)} events.")
 
     if args.ics_file:
         with open(args.ics_file, "wb") as fh:
